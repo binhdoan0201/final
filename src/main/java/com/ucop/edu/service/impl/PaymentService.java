@@ -1,166 +1,183 @@
 package com.ucop.edu.service.impl;
 
-import com.ucop.edu.entity.*;
+import com.ucop.edu.entity.Enrollment;
+import com.ucop.edu.entity.Order;
+import com.ucop.edu.entity.Payment;
+import com.ucop.edu.entity.enums.EnrollmentStatus;
 import com.ucop.edu.entity.enums.PaymentMethod;
 import com.ucop.edu.entity.enums.PaymentStatus;
-import com.ucop.edu.entity.enums.WalletTxType;
 import com.ucop.edu.repository.PaymentRepository;
-import com.ucop.edu.repository.WalletRepository;
 import com.ucop.edu.util.HibernateUtil;
 import org.hibernate.Session;
 import org.hibernate.Transaction;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.UUID;
+import java.util.List;
 
+/**
+ * Flow:
+ * - Student tạo thanh toán -> Payment.PENDING, Order.status = PENDING_PAYMENT, Enrollment.status = PENDING_PAYMENT
+ * - Staff xác nhận -> Payment.PAID, Order.status = PAID, Enrollment.status = PAID + update paidAmount
+ * - Staff từ chối -> Payment.REJECTED, Order.status = PAYMENT_REJECTED
+ */
 public class PaymentService {
 
-    private final WalletRepository walletRepo = new WalletRepository();
-    private final PaymentRepository paymentRepo = new PaymentRepository();
+    private final PaymentRepository repo = new PaymentRepository();
 
+    /**
+     * Wrapper để StudentPaymentController gọi (giữ đúng signature).
+     * Tạo Payment ở trạng thái PENDING.
+     */
     public Payment payOrder(Long studentId,
                             Long orderId,
-                            BigDecimal amount,
+                            BigDecimal amountOrNull,
                             PaymentMethod method,
                             String transactionIdOrNull) {
+        return createPendingPayment(studentId, orderId, method, amountOrNull, transactionIdOrNull);
+    }
 
+    // ===== STUDENT: tạo payment ở trạng thái PENDING =====
+    public Payment createPendingPayment(Long studentId,
+                                        Long orderId,
+                                        PaymentMethod method,
+                                        BigDecimal amountOrNull,
+                                        String transactionIdOrNull) {
         Transaction tx = null;
 
         try (Session s = HibernateUtil.getSessionFactory().openSession()) {
             tx = s.beginTransaction();
 
-            Order order = s.get(Order.class, orderId);
-            if (order == null) throw new IllegalStateException("Không tìm thấy Order id=" + orderId);
-
-            if (order.getStudent() == null || order.getStudent().getId() == null
-                    || !order.getStudent().getId().equals(studentId)) {
-                throw new IllegalStateException("Order không thuộc về bạn.");
+            Order o = s.get(Order.class, orderId);
+            if (o == null) throw new IllegalStateException("Order không tồn tại");
+            if (o.getStudent() == null || o.getStudent().getId() == null ||
+                !o.getStudent().getId().equals(studentId)) {
+                throw new IllegalStateException("Order không thuộc về bạn");
             }
 
-            BigDecimal total = nvl(order.getTotalAmount());
-            BigDecimal paid = nvl(paymentRepo.sumPaidByOrder(s, orderId));
-            BigDecimal due  = total.subtract(paid);
-            if (due.signum() <= 0) throw new IllegalStateException("Đơn này đã thanh toán đủ.");
+            // chặn tạo payment lặp nếu order đã PAID
+            if ("PAID".equalsIgnoreCase(o.getStatus())) {
+                throw new IllegalStateException("Order đã PAID rồi");
+            }
 
-            if (amount == null || amount.signum() <= 0) amount = due; // để trống = trả hết
-            if (amount.compareTo(due) > 0) throw new IllegalStateException("Số tiền vượt quá phần còn lại cần trả.");
+            BigDecimal amount = (amountOrNull != null) ? amountOrNull : nz(o.getTotalAmount());
+            if (amount.signum() <= 0) throw new IllegalStateException("Số tiền thanh toán phải > 0");
+            if (method == null) throw new IllegalStateException("Chưa chọn phương thức thanh toán");
 
-            Account student = s.get(Account.class, studentId);
-
-            // =====================
-            // WALLET: trừ ví
-            // =====================
-            Wallets w = walletRepo.getOrCreate(studentId, s);
-            w.sub(amount); // nếu ví không đủ, hàm sub của bạn nên throw
-            s.merge(w);
-
-            // log wallet tx
-            WalletTransaction txw = new WalletTransaction();
-            txw.setAccount(student);
-            txw.setWallet(w);
-            txw.setOrderId(orderId);
-            txw.setType(WalletTxType.PAYMENT_DEBIT);
-            txw.setAmount(amount);
-            txw.setBalanceAfter(w.getBalance());
-            txw.setMessage("Thanh toán đơn #" + orderId);
-            txw.setCreatedAt(LocalDateTime.now());
-            s.persist(txw);
-
-            // =====================
-            // PAYMENT record
-            // =====================
             Payment p = new Payment();
-            p.setOrder(order);
+            p.setOrder(o);
+            p.setEnrollment(o.getEnrollment()); // bảng payments có enrollment_id
             p.setAmount(amount);
             p.setPaymentMethod(method);
-            p.setStatus(PaymentStatus.PAID);
+            p.setStatus(PaymentStatus.PENDING);
+            p.setTransactionId(transactionIdOrNull);
 
-            String txId = (transactionIdOrNull == null || transactionIdOrNull.trim().isEmpty())
-                    ? ("TX-" + UUID.randomUUID())
-                    : transactionIdOrNull.trim();
-            p.setTransactionId(txId);
-            p.setPaidAt(LocalDateTime.now());
+            // nếu entity Payment có createdAt/paidAt thì set để UI không null
+            try { p.setCreatedAt(LocalDateTime.now()); } catch (Exception ignored) {}
+
             s.persist(p);
 
-            // =====================
-            // update order status
-            // =====================
-            String oldStatus = order.getStatus();
-            BigDecimal newPaid = paid.add(amount);
+            // ✅ trạng thái order theo yêu cầu: PENDING_PAYMENT
+            o.setStatus("PENDING_PAYMENT");
+            s.merge(o);
 
-            if (newPaid.compareTo(total) >= 0) {
-                order.setStatus("PAID");
-
-                // ✅ CHỈ TIÊU THỤ VOUCHER khi chuyển sang PAID
-                if (!"PAID".equalsIgnoreCase(oldStatus)) {
-                    consumePromotionIfAny(s, order, student);
+            // ✅ nếu có enrollment thì set sang PENDING_PAYMENT (enum)
+            Enrollment e = o.getEnrollment();
+            if (e != null) {
+                if (e.getStatus() == null || e.getStatus() == EnrollmentStatus.PLACED || e.getStatus() == EnrollmentStatus.CART) {
+                    e.setStatus(EnrollmentStatus.PENDING_PAYMENT);
                 }
-            } else {
-                order.setStatus("PENDING_PAYMENT");
+                s.merge(e);
             }
-            s.merge(order);
 
             tx.commit();
             return p;
-
-        } catch (Exception e) {
-            try { if (tx != null && tx.isActive()) tx.rollback(); } catch (Exception ignore) {}
-            throw new RuntimeException("Thanh toán thất bại: " + e.getMessage(), e);
+        } catch (Exception ex) {
+            if (tx != null) tx.rollback();
+            throw new RuntimeException("Tạo payment PENDING thất bại: " + ex.getMessage(), ex);
         }
     }
 
-    /**
-     * Tiêu thụ voucher (tăng usedCount + ghi PromotionUsage) khi Order thanh toán đủ.
-     * Nếu voucher đã hết lượt tại thời điểm pay => rollback payment và báo lỗi.
-     */
-    private void consumePromotionIfAny(Session s, Order order, Account student) {
-        // tránh lazy lỗi: dùng query fetch enrollment + promotion
-        Order mo = s.createQuery(
-                        "select o from Order o " +
-                                "left join fetch o.enrollment e " +
-                                "left join fetch e.promotion " +
-                                "where o.id = :oid", Order.class)
-                .setParameter("oid", order.getId())
-                .uniqueResult();
-
-        if (mo == null) return;
-
-        Enrollment en = mo.getEnrollment();
-        if (en == null) return;
-
-        Promotion promo = en.getPromotion();
-        if (promo == null) return;
-
-        Promotion managed = s.get(Promotion.class, promo.getId());
-        if (managed == null) return;
-
-        // validate date + remaining at "pay time"
-        LocalDate today = LocalDate.now();
-        if (managed.getValidFrom() != null && today.isBefore(managed.getValidFrom())) {
-            throw new IllegalStateException("Voucher chưa đến ngày áp dụng. Hãy bỏ mã và thanh toán lại.");
+    // ===== STAFF: list payment đang chờ xác nhận =====
+    public List<Payment> listPending() {
+        try (Session s = HibernateUtil.getSessionFactory().openSession()) {
+            return repo.findByStatusFetchUI(s, PaymentStatus.PENDING);
         }
-        if (managed.getValidTo() != null && today.isAfter(managed.getValidTo())) {
-            throw new IllegalStateException("Voucher đã hết hạn. Hãy bỏ mã và thanh toán lại.");
-        }
-
-        int used = managed.getUsedCount() == null ? 0 : managed.getUsedCount();
-        Integer max = managed.getMaxUsage();
-        if (max != null && used >= max) {
-            throw new IllegalStateException("Voucher đã hết lượt sử dụng. Hãy bỏ mã và thanh toán lại.");
-        }
-
-        // increment + log
-        managed.setUsedCount(used + 1);
-        s.merge(managed);
-
-        PromotionUsage usage = new PromotionUsage();
-        usage.setPromotion(managed);
-        usage.setUsedBy(student);
-        usage.setUsedAt(LocalDateTime.now());
-        s.persist(usage);
     }
 
-    private BigDecimal nvl(BigDecimal x) { return x == null ? BigDecimal.ZERO : x; }
+    // ===== STAFF: confirm payment => PAID =====
+    public void confirmPayment(Long paymentId, String staffNoteOrNull) {
+        Transaction tx = null;
+
+        try (Session s = HibernateUtil.getSessionFactory().openSession()) {
+            tx = s.beginTransaction();
+
+            Payment p = repo.findByIdFetchUI(s, paymentId);
+            if (p == null) throw new IllegalStateException("Payment không tồn tại");
+            if (p.getStatus() != PaymentStatus.PENDING)
+                throw new IllegalStateException("Chỉ confirm khi Payment ở PENDING");
+
+            p.setStatus(PaymentStatus.PAID);
+            p.setPaidAt(LocalDateTime.now());
+
+            Order o = p.getOrder();
+            if (o != null) {
+                o.setStatus("PAID");
+                s.merge(o);
+            }
+
+            // ✅ cập nhật enrollment.paid_amount + status enum
+            Enrollment e = p.getEnrollment();
+            if (e == null && o != null) e = o.getEnrollment();
+
+            if (e != null) {
+                BigDecimal paid = nz(e.getPaidAmount());
+                e.setPaidAmount(paid.add(nz(p.getAmount())));
+
+                // set status sang PAID nếu đang PENDING_PAYMENT/PLACED
+                if (e.getStatus() == null || e.getStatus() == EnrollmentStatus.PENDING_PAYMENT || e.getStatus() == EnrollmentStatus.PLACED) {
+                    e.setStatus(EnrollmentStatus.PAID);
+                }
+                s.merge(e);
+            }
+
+            s.merge(p);
+            tx.commit();
+        } catch (Exception ex) {
+            if (tx != null) tx.rollback();
+            throw new RuntimeException("Confirm payment thất bại: " + ex.getMessage(), ex);
+        }
+    }
+
+    // ===== STAFF: reject payment =====
+    public void rejectPayment(Long paymentId, String staffNoteOrNull) {
+        Transaction tx = null;
+
+        try (Session s = HibernateUtil.getSessionFactory().openSession()) {
+            tx = s.beginTransaction();
+
+            Payment p = repo.findByIdFetchUI(s, paymentId);
+            if (p == null) throw new IllegalStateException("Payment không tồn tại");
+            if (p.getStatus() != PaymentStatus.PENDING)
+                throw new IllegalStateException("Chỉ reject khi Payment ở PENDING");
+
+            p.setStatus(PaymentStatus.REJECTED);
+
+            Order o = p.getOrder();
+            if (o != null) {
+                o.setStatus("PAYMENT_REJECTED");
+                s.merge(o);
+            }
+
+            s.merge(p);
+            tx.commit();
+        } catch (Exception ex) {
+            if (tx != null) tx.rollback();
+            throw new RuntimeException("Reject payment thất bại: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static BigDecimal nz(BigDecimal x) {
+        return x == null ? BigDecimal.ZERO : x;
+    }
 }

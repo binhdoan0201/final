@@ -5,40 +5,85 @@
 
 <AnchorPane xmlns="http://javafx.com/javafx/17"
             xmlns:fx="http://javafx.com/fxml/1"
-            fx:controller="com.ucop.edu.controller.StaffReturnRequestController">
-
+            fx:controller="com.ucop.edu.controller.StaffReturnRequestController"
+            style="-fx-background-color:#eef2f7;">
     <children>
-        <VBox spacing="10" AnchorPane.topAnchor="10" AnchorPane.leftAnchor="10"
-              AnchorPane.rightAnchor="10" AnchorPane.bottomAnchor="10">
+        <VBox spacing="14"
+              AnchorPane.topAnchor="18" AnchorPane.leftAnchor="18"
+              AnchorPane.rightAnchor="18" AnchorPane.bottomAnchor="18">
 
-            <HBox spacing="10">
-                <Label text="Duyệt hoàn tiền / hoàn đổi" style="-fx-font-size:18; -fx-font-weight:800;"/>
+            <!-- TOP BAR -->
+            <HBox spacing="10" alignment="CENTER_LEFT"
+                  style="-fx-background-color:#0f172a; -fx-background-radius:16; -fx-padding:12 16;">
+                <Button text="← Quay lại" onAction="#back"
+                        style="-fx-background-color:#ffffff; -fx-text-fill:#0f172a; -fx-font-weight:800;
+                               -fx-background-radius:12; -fx-padding:8 14; -fx-cursor:hand;"/>
+                <Label text="Duyệt hoàn tiền / hoàn đổi"
+                       style="-fx-text-fill:white; -fx-font-size:16; -fx-font-weight:900;"/>
                 <Region HBox.hgrow="ALWAYS"/>
-                <Button text="Reload" onAction="#reload"/>
+                <Button text="↻ Làm mới" onAction="#reload"
+                        style="-fx-background-color:#334155; -fx-text-fill:white; -fx-font-weight:800;
+                               -fx-background-radius:12; -fx-padding:8 14; -fx-cursor:hand;"/>
             </HBox>
 
-            <TableView fx:id="tbl" prefHeight="360">
-                <columns>
-                    <TableColumn fx:id="colId" text="RR#" prefWidth="60"/>
-                    <TableColumn fx:id="colOrder" text="Order" prefWidth="90"/>
-                    <TableColumn fx:id="colStudent" text="Student" prefWidth="160"/>
-                    <TableColumn fx:id="colType" text="Type" prefWidth="90"/>
-                    <TableColumn fx:id="colAmount" text="Amount" prefWidth="120"/>
-                </columns>
-            </TableView>
+            <!-- TABLE CARD -->
+            <VBox spacing="10"
+                  style="-fx-background-color:white;
+                         -fx-background-radius:18;
+                         -fx-padding:16;
+                         -fx-effect:dropshadow(three-pass-box, rgba(0,0,0,0.08), 14, 0, 0, 2);">
 
-            <Label fx:id="lblMsg" text="" style="-fx-text-fill: #2563eb; -fx-font-weight: 700;"/>
+                <TableView fx:id="tblRequests" prefHeight="420"
+                           style="-fx-background-color:white; -fx-background-radius:14;">
+                    <columns>
+                        <TableColumn fx:id="colId" text="Mã yêu cầu" prefWidth="90"/>
+                        <TableColumn fx:id="colOrderCode" text="Mã đơn" prefWidth="110"/>
+                        <TableColumn fx:id="colStudent" text="Học viên" prefWidth="170"/>
+                        <TableColumn fx:id="colType" text="Loại" prefWidth="110"/>
+                        <TableColumn fx:id="colStatus" text="Trạng thái" prefWidth="150"/>
+                        <TableColumn fx:id="colAmount" text="Số tiền" prefWidth="140"/>
+                        <TableColumn fx:id="colCreatedAt" text="Thời gian gửi" prefWidth="190"/>
+                    </columns>
+                </TableView>
 
-            <HBox spacing="10">
-                <TextField fx:id="txtApproveAmount" promptText="Approve amount (blank = AUTO)" prefWidth="220"/>
-                <TextArea fx:id="txtNote" promptText="Staff note..." prefRowCount="2" HBox.hgrow="ALWAYS"/>
-            </HBox>
+                <Label fx:id="lblMsg"
+                       style="-fx-text-fill:#0f172a; -fx-font-weight:800;"/>
+            </VBox>
 
-            <HBox spacing="10">
-                <Button text="Approve" onAction="#approve"/>
-                <Button text="Reject" onAction="#reject"/>
-                <Button text="Process to Wallet" onAction="#process"/>
-            </HBox>
+            <!-- ACTION CARD -->
+            <VBox spacing="10"
+                  style="-fx-background-color:white;
+                         -fx-background-radius:18;
+                         -fx-padding:16;
+                         -fx-effect:dropshadow(three-pass-box, rgba(0,0,0,0.08), 14, 0, 0, 2);">
+
+                <Label text="Xử lý yêu cầu đã chọn"
+                       style="-fx-font-size:14; -fx-font-weight:900; -fx-text-fill:#0f172a;"/>
+
+                <HBox spacing="10">
+                    <TextField fx:id="txtApproveAmount" prefWidth="260"
+                               promptText="Số tiền duyệt (để trống = tự động theo yêu cầu/đã thanh toán)"/>
+                    <TextField fx:id="txtNote" HBox.hgrow="ALWAYS"
+                               promptText="Ghi chú của nhân viên (không bắt buộc)"/>
+                </HBox>
+
+                <HBox spacing="10">
+                    <Button text="✅ Duyệt" onAction="#approve"
+                            style="-fx-background-color:#22c55e; -fx-text-fill:white; -fx-font-weight:900;
+                                   -fx-background-radius:12; -fx-padding:10 16; -fx-cursor:hand;"/>
+                    <Button text="⛔ Từ chối" onAction="#reject"
+                            style="-fx-background-color:#ef4444; -fx-text-fill:white; -fx-font-weight:900;
+                                   -fx-background-radius:12; -fx-padding:10 16; -fx-cursor:hand;"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Button text="💰 Hoàn tiền vào ví" onAction="#processToWallet"
+                            style="-fx-background-color:#2563eb; -fx-text-fill:white; -fx-font-weight:900;
+                                   -fx-background-radius:12; -fx-padding:10 16; -fx-cursor:hand;"/>
+                </HBox>
+
+                <Label wrapText="true"
+                       text="Lưu ý: Thông thường bạn bấm “Duyệt” để xác nhận yêu cầu, sau đó bấm “Hoàn tiền vào ví” để cộng tiền vào ví học viên (và ghi lịch sử)."
+                       style="-fx-text-fill:#475569; -fx-font-weight:700;"/>
+            </VBox>
 
         </VBox>
     </children>

@@ -1,10 +1,10 @@
 package com.ucop.edu.controller;
 
-import com.ucop.edu.dto.OrderOption;
-import com.ucop.edu.dto.ReturnRequestRow;
+import com.ucop.edu.entity.Order;
+import com.ucop.edu.entity.ReturnRequest;
 import com.ucop.edu.entity.enums.ReturnRequestType;
-import com.ucop.edu.repository.ReturnRequestRepository;
 import com.ucop.edu.service.impl.ReturnRequestService;
+import com.ucop.edu.util.HibernateUtil;
 import com.ucop.edu.util.CurrentUser;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -12,7 +12,9 @@ import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.util.StringConverter;
+import org.hibernate.Session;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
@@ -21,137 +23,211 @@ import java.util.Locale;
 
 public class StudentReturnRequestController {
 
-    @FXML private ComboBox<OrderOption> cbOrder;
+    @FXML private ComboBox<Order> cbOrder;
     @FXML private ComboBox<ReturnRequestType> cbType;
     @FXML private TextField txtAmount;
     @FXML private TextArea txtReason;
     @FXML private Label lblMsg;
 
-    @FXML private TableView<ReturnRequestRow> tblRequests;
-    @FXML private TableColumn<ReturnRequestRow, Long> colId;
-    @FXML private TableColumn<ReturnRequestRow, String> colOrderCode;
-    @FXML private TableColumn<ReturnRequestRow, String> colType;
-    @FXML private TableColumn<ReturnRequestRow, String> colStatus;
-    @FXML private TableColumn<ReturnRequestRow, String> colAmount;
-    @FXML private TableColumn<ReturnRequestRow, String> colCreatedAt;
+    @FXML private TableView<ReturnRequest> tblRequests;
+    @FXML private TableColumn<ReturnRequest, Long> colId;
+    @FXML private TableColumn<ReturnRequest, String> colOrderCode;
+    @FXML private TableColumn<ReturnRequest, String> colType;
+    @FXML private TableColumn<ReturnRequest, String> colStatus;
+    @FXML private TableColumn<ReturnRequest, BigDecimal> colAmount;
+    @FXML private TableColumn<ReturnRequest, String> colCreatedAt;
 
-    private final ReturnRequestRepository repo = new ReturnRequestRepository();
-    private final ReturnRequestService service = new ReturnRequestService();
+    private final ReturnRequestService rrService = new ReturnRequestService();
 
-    private final NumberFormat vnd = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
-    private final DateTimeFormatter dtf = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final NumberFormat CURRENCY = NumberFormat.getInstance(new Locale("vi", "VN"));
 
     @FXML
     public void initialize() {
+        // Combobox types
         cbType.setItems(FXCollections.observableArrayList(ReturnRequestType.values()));
-        cbType.setValue(ReturnRequestType.REFUND);
+        cbType.setConverter(new StringConverter<>() {
+            @Override public String toString(ReturnRequestType t) { return t == null ? "" : t.name(); }
+            @Override public ReturnRequestType fromString(String s) { return ReturnRequestType.valueOf(s); }
+        });
+        cbType.getSelectionModel().select(ReturnRequestType.REFUND);
 
+        // Combobox orders
         cbOrder.setConverter(new StringConverter<>() {
-            @Override public String toString(OrderOption o) {
+            @Override public String toString(Order o) {
                 if (o == null) return "";
-                BigDecimal due = o.getDue() == null ? BigDecimal.ZERO : o.getDue();
-                String status = (o.getOrderStatus() == null ? "" : o.getOrderStatus());
-                return "Order #" + o.getOrderId() + " | Còn nợ: " + vnd.format(due) + " VNĐ | " + status;
+                return "ORD-" + o.getId() + " | " + (o.getStatus() == null ? "" : o.getStatus()) +
+                        " | " + CURRENCY.format(nz(o.getTotalAmount())) + " VND";
             }
-            @Override public OrderOption fromString(String s) { return null; }
+            @Override public Order fromString(String s) { return null; }
         });
 
-        // table
+        // Table columns
         colId.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue().getId()));
-        colOrderCode.setCellValueFactory(c -> new SimpleStringProperty(nvl(c.getValue().getOrderCode())));
-        colType.setCellValueFactory(c -> new SimpleStringProperty(nvl(c.getValue().getType())));
-        colStatus.setCellValueFactory(c -> new SimpleStringProperty(nvl(c.getValue().getStatus())));
-        colAmount.setCellValueFactory(c -> new SimpleStringProperty(formatRefundAmount(c.getValue())));
+        colOrderCode.setCellValueFactory(c -> new SimpleStringProperty(orderCode(c.getValue().getOrder())));
+        colType.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getType() == null ? "" : c.getValue().getType().name()));
+        colStatus.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getStatus() == null ? "" : c.getValue().getStatus().name()));
+        colAmount.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue().getRefundAmount()));
         colCreatedAt.setCellValueFactory(c -> new SimpleStringProperty(
-                c.getValue().getCreatedAt() == null ? "" : dtf.format(c.getValue().getCreatedAt())
+                c.getValue().getCreatedAt() == null ? "" : DT.format(c.getValue().getCreatedAt())
         ));
 
-        handleRefresh();
+        loadOrders();
+        loadRequests();
     }
 
     @FXML
     private void handleRefresh() {
-        try {
-            Long sid = CurrentUser.getCurrentAccount().getId();
-
-            List<OrderOption> opts = repo.findOrderOptionsForStudent(sid);
-            cbOrder.setItems(FXCollections.observableArrayList(opts));
-            if (!opts.isEmpty() && cbOrder.getValue() == null) cbOrder.setValue(opts.get(0));
-
-            List<ReturnRequestRow> history = repo.findHistoryRowsByStudent(sid);
-            tblRequests.setItems(FXCollections.observableArrayList(history));
-
-            txtAmount.clear();
-            txtReason.clear();
-
-            setInfo("ℹ Đã tải danh sách Order & lịch sử yêu cầu.");
-        } catch (Exception e) {
-            e.printStackTrace();
-            setErr("Load lỗi: " + e.getMessage());
-        }
+        loadOrders();
+        loadRequests();
+        setInfo("Đã làm mới dữ liệu.");
     }
 
     @FXML
     private void handleSubmit() {
+        Long studentId = resolveCurrentUserId();
+        if (studentId == null) {
+            setError("Không xác định được user hiện tại (CurrentUser).");
+            return;
+        }
+
+        Order o = cbOrder.getValue();
+        if (o == null) {
+            setError("Bạn chưa chọn đơn hàng.");
+            return;
+        }
+
+        ReturnRequestType type = cbType.getValue();
+        if (type == null) type = ReturnRequestType.REFUND;
+
+        BigDecimal amount = null;
+        String raw = txtAmount.getText() == null ? "" : txtAmount.getText().trim();
+        if (!raw.isEmpty()) {
+            try {
+                amount = new BigDecimal(raw.replace(",", ""));
+                if (amount.signum() <= 0) {
+                    setError("Số tiền hoàn phải > 0 (hoặc để trống để hoàn full).");
+                    return;
+                }
+            } catch (Exception ex) {
+                setError("Số tiền hoàn không hợp lệ.");
+                return;
+            }
+        }
+
+        String reason = txtReason.getText() == null ? "" : txtReason.getText().trim();
+        if (reason.isEmpty()) {
+            setError("Bạn cần nhập lý do.");
+            return;
+        }
+
         try {
-            Long sid = CurrentUser.getCurrentAccount().getId();
-
-            OrderOption opt = cbOrder.getValue();
-            if (opt == null || opt.getOrderId() == null) { setErr("Chưa chọn Order"); return; }
-
-            ReturnRequestType type = cbType.getValue();
-            if (type == null) type = ReturnRequestType.REFUND;
-
-            BigDecimal amount = parseMoneyOrNull(txtAmount.getText()); // null = FULL/AUTO
-            String reason = (txtReason.getText() == null) ? "" : txtReason.getText().trim();
-            if (reason.isBlank()) { setErr("Vui lòng nhập lý do"); return; }
-
-            service.createByOrder(sid, opt.getOrderId(), type, amount, reason);
-
-            setOk("✅ Đã gửi yêu cầu " + type.name() + " thành công.");
-            handleRefresh();
-
+            rrService.createByOrder(studentId, o.getId(), type, amount, reason);
+            setInfo("✅ Đã gửi yêu cầu. Chờ staff duyệt.");
+            txtAmount.clear();
+            txtReason.clear();
+            loadRequests();
         } catch (Exception ex) {
-            ex.printStackTrace();
-            setErr(ex.getMessage());
+            setError("❌ " + ex.getMessage());
         }
     }
 
-    private String formatRefundAmount(ReturnRequestRow r) {
-        if (r == null) return "";
-        if (r.getRefundAmount() == null) return "FULL/AUTO";
-        return vnd.format(r.getRefundAmount()) + " VNĐ";
-    }
+    private void loadOrders() {
+        Long sid = resolveCurrentUserId();
+        if (sid == null) {
+            cbOrder.setItems(FXCollections.observableArrayList());
+            return;
+        }
 
-    private BigDecimal parseMoneyOrNull(String text) {
-        try {
-            if (text == null) return null;
-            String t = text.trim();
-            if (t.isEmpty()) return null;
-            t = t.replace(" ", "");
+        try (Session s = HibernateUtil.getSessionFactory().openSession()) {
+            // ưu tiên chỉ show đơn PAID để user không gửi nhầm
+            List<Order> orders = s.createQuery(
+                            "from Order o where o.student.id = :sid order by o.createdAt desc", Order.class)
+                    .setParameter("sid", sid)
+                    .list();
 
-            if (t.contains(".") && t.indexOf('.') != t.lastIndexOf('.')) t = t.replace(".", "");
-            t = t.replace(",", "");
-
-            if (t.isEmpty()) return null;
-            return new BigDecimal(t);
-        } catch (Exception e) {
-            return null;
+            cbOrder.setItems(FXCollections.observableArrayList(orders));
+            if (!orders.isEmpty() && cbOrder.getValue() == null) cbOrder.getSelectionModel().select(0);
         }
     }
 
-    private String nvl(String s) { return s == null ? "" : s; }
+    private void loadRequests() {
+        Long sid = resolveCurrentUserId();
+        if (sid == null) {
+            tblRequests.setItems(FXCollections.observableArrayList());
+            return;
+        }
 
-    private void setOk(String msg) {
-        lblMsg.setStyle("-fx-text-fill:#16a34a; -fx-font-weight:800;");
-        lblMsg.setText(msg);
+        try (Session s = HibernateUtil.getSessionFactory().openSession()) {
+            List<ReturnRequest> reqs = s.createQuery(
+                            "from ReturnRequest rr where rr.student.id = :sid order by rr.createdAt desc", ReturnRequest.class)
+                    .setParameter("sid", sid)
+                    .list();
+            tblRequests.setItems(FXCollections.observableArrayList(reqs));
+        }
     }
-    private void setErr(String msg) {
-        lblMsg.setStyle("-fx-text-fill:#ef4444; -fx-font-weight:800;");
-        lblMsg.setText("❌ " + msg);
+
+    private static String orderCode(Order o) {
+        return o == null ? "" : "ORD-" + o.getId();
     }
+
+    private static BigDecimal nz(BigDecimal x) { return x == null ? BigDecimal.ZERO : x; }
+
+    private void setError(String msg) {
+        if (lblMsg != null) lblMsg.setStyle("-fx-text-fill: #d7263d;");
+        if (lblMsg != null) lblMsg.setText(msg);
+    }
+
     private void setInfo(String msg) {
-        lblMsg.setStyle("-fx-text-fill:#2563eb; -fx-font-weight:800;");
-        lblMsg.setText(msg);
+        if (lblMsg != null) lblMsg.setStyle("-fx-text-fill: #117a37;");
+        if (lblMsg != null) lblMsg.setText(msg);
     }
+
+    /**
+     * CurrentUser của bạn từng bị thiếu getId() nên dùng reflection để tương thích nhiều phiên bản.
+     */
+        private static Long resolveCurrentUserId() {
+        try {
+            // 0) static Account getCurrentAccount() -> getId()  (the version used in StudentPaymentController)
+            Method m = CurrentUser.class.getMethod("getCurrentAccount");
+            Object acc = m.invoke(null);
+            if (acc != null) {
+                Method mid = acc.getClass().getMethod("getId");
+                Object v = mid.invoke(acc);
+                if (v instanceof Long) return (Long) v;
+                if (v instanceof Integer) return ((Integer) v).longValue();
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            // 1) static Long getId()
+            Method m = CurrentUser.class.getMethod("getId");
+            Object v = m.invoke(null);
+            if (v instanceof Long) return (Long) v;
+            if (v instanceof Integer) return ((Integer) v).longValue();
+        } catch (Exception ignored) {}
+
+        try {
+            // 2) static Long getAccountId()
+            Method m = CurrentUser.class.getMethod("getAccountId");
+            Object v = m.invoke(null);
+            if (v instanceof Long) return (Long) v;
+            if (v instanceof Integer) return ((Integer) v).longValue();
+        } catch (Exception ignored) {}
+
+        try {
+            // 3) static Account getAccount() -> getId()
+            Method m = CurrentUser.class.getMethod("getAccount");
+            Object acc = m.invoke(null);
+            if (acc != null) {
+                Method mid = acc.getClass().getMethod("getId");
+                Object v = mid.invoke(acc);
+                if (v instanceof Long) return (Long) v;
+                if (v instanceof Integer) return ((Integer) v).longValue();
+            }
+        } catch (Exception ignored) {}
+
+        return null;
+    }
+
 }

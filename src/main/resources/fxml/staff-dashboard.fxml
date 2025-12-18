@@ -1,21 +1,58 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<?import javafx.scene.control.Button?>
-<?import javafx.scene.control.Label?>
-<?import javafx.scene.layout.Pane?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.*?>
 
-<Pane maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity"
-      prefHeight="400.0" prefWidth="600.0"
-      xmlns="http://javafx.com/javafx/25"
-      xmlns:fx="http://javafx.com/fxml/1"
-      fx:controller="com.ucop.edu.controller.StaffDashboardController">
+<AnchorPane xmlns="http://javafx.com/javafx/17"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="com.ucop.edu.controller.StaffDashboardController"
+            style="-fx-background-color:#eef2f7;">
+    <children>
+        <VBox spacing="16"
+              AnchorPane.topAnchor="18" AnchorPane.leftAnchor="18"
+              AnchorPane.rightAnchor="18" AnchorPane.bottomAnchor="18">
 
-   <children>
-      <Label alignment="CENTER" layoutX="123.0" layoutY="25.0" prefHeight="71.0" prefWidth="354.0"
-             text="STAFF-DASHBOARD" />
+            <!-- TOP BAR -->
+            <HBox spacing="10" alignment="CENTER_LEFT"
+                  style="-fx-background-color:#0f172a; -fx-background-radius:16; -fx-padding:14 18;">
+                <Label text="UCOP Education - NHÂN VIÊN"
+                       style="-fx-text-fill:white; -fx-font-size:18; -fx-font-weight:900;"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Button text="Đăng xuất" onAction="#handleLogout"
+                        style="-fx-background-color:#ffffff; -fx-text-fill:#0f172a; -fx-font-weight:800;
+                               -fx-background-radius:12; -fx-padding:8 14; -fx-cursor:hand;"/>
+            </HBox>
 
-      <Button layoutX="50.0" layoutY="96.0" mnemonicParsing="false" prefHeight="61.0" prefWidth="200.0"
-              text="Duyệt yêu cầu hoàn tiền"
-              onAction="#openReturnRequests"/>
-   </children>
-</Pane>
+            <!-- CONTENT CARD -->
+            <VBox spacing="14"
+                  style="-fx-background-color:white;
+                         -fx-background-radius:18;
+                         -fx-padding:18;
+                         -fx-effect:dropshadow(three-pass-box, rgba(0,0,0,0.08), 14, 0, 0, 2);">
+
+                <Label text="Chức năng"
+                       style="-fx-font-size:16; -fx-font-weight:900; -fx-text-fill:#0f172a;"/>
+
+                <HBox spacing="14">
+                    <Button text="✅ Xác nhận thanh toán (PENDING)"
+                            onAction="#openPaymentApprovals"
+                            prefWidth="340" prefHeight="54"
+                            style="-fx-background-color:#2563eb; -fx-text-fill:white;
+                                   -fx-background-radius:14; -fx-font-size:14;
+                                   -fx-font-weight:900; -fx-cursor:hand;"/>
+                    <Button text="💸 Duyệt yêu cầu hoàn tiền / hoàn đổi"
+                            onAction="#openReturnRequests"
+                            prefWidth="340" prefHeight="54"
+                            style="-fx-background-color:#0ea5e9; -fx-text-fill:white;
+                                   -fx-background-radius:14; -fx-font-size:14;
+                                   -fx-font-weight:900; -fx-cursor:hand;"/>
+                </HBox>
+
+                <Label wrapText="true"
+                       text="Gợi ý: Khi học viên thanh toán, giao dịch sẽ ở trạng thái PENDING cho tới khi nhân viên duyệt. Khi duyệt hoàn tiền, số tiền sẽ được cộng lại vào ví và có lịch sử giao dịch."
+                       style="-fx-text-fill:#475569; -fx-font-weight:700;"/>
+            </VBox>
+        </VBox>
+    </children>
+</AnchorPane>

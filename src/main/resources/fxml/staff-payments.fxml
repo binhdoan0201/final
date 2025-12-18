@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<BorderPane prefWidth="900.0" prefHeight="600.0"
+            xmlns="http://javafx.com/javafx/17"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="com.ucop.edu.controller.StaffPaymentsController">
+
+    <top>
+        <VBox spacing="10" style="-fx-padding: 16; -fx-background-color: #2563eb;">
+            <HBox spacing="10">
+                <Label text="XÁC NHẬN THANH TOÁN (CHỜ DUYỆT)" style="-fx-text-fill: white; -fx-font-size: 18px; -fx-font-weight: bold;"/>
+                <Pane HBox.hgrow="ALWAYS"/>
+                <Button text="Làm mới" onAction="#reload" style="-fx-background-radius: 10; -fx-font-weight: bold;"/>
+                <Button text="Quay lại" onAction="#back" style="-fx-background-radius: 10; -fx-font-weight: bold;"/>
+            </HBox>
+            <Label fx:id="lblMsg" style="-fx-text-fill: #fde047; -fx-font-weight: bold;"/>
+        </VBox>
+    </top>
+
+    <center>
+        <TableView fx:id="tbl" prefHeight="380">
+            <columns>
+                <TableColumn fx:id="colId" text="ID" prefWidth="70"/>
+                <TableColumn fx:id="colOrder" text="Mã đơn" prefWidth="90"/>
+                <TableColumn fx:id="colStudent" text="Học viên" prefWidth="160"/>
+                <TableColumn fx:id="colMethod" text="Phương thức" prefWidth="120"/>
+                <TableColumn fx:id="colAmount" text="Số tiền" prefWidth="140"/>
+                <TableColumn fx:id="colPaidAt" text="Thời gian" prefWidth="160"/>
+                <TableColumn fx:id="colStatus" text="Trạng thái" prefWidth="120"/>
+            </columns>
+        </TableView>
+    </center>
+
+    <bottom>
+        <VBox spacing="10" style="-fx-padding: 16;">
+            <Label text="Ghi chú staff (tuỳ chọn)"/>
+            <TextArea fx:id="txtNote" prefRowCount="2" promptText="Nhập ghi chú..."/>
+            <HBox spacing="10">
+                <Button text="Xác nhận" onAction="#confirm" style="-fx-background-color: #16a34a; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 10;"/>
+                <Button text="Từ chối" onAction="#reject" style="-fx-background-color: #ef4444; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 10;"/>
+            </HBox>
+        </VBox>
+    </bottom>
+
+</BorderPane>

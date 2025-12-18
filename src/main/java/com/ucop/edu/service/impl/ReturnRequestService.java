@@ -74,7 +74,17 @@ public class ReturnRequestService {
     // ===== STAFF: list =====
     public List<ReturnRequest> listRequested() {
         try (Session s = HibernateUtil.getSessionFactory().openSession()) {
-            return repo.findRequestedFetchUI(s);
+            // show both REQUESTED + APPROVED so staff can Process after Approve
+            return s.createQuery(
+                    "select rr from ReturnRequest rr " +
+                    " left join fetch rr.student st " +
+                    " left join fetch rr.order o " +
+                    " where rr.status in (:r1,:r2) " +
+                    " order by rr.createdAt desc",
+                    ReturnRequest.class)
+                .setParameter("r1", ReturnRequestStatus.REQUESTED)
+                .setParameter("r2", ReturnRequestStatus.APPROVED)
+                .list();
         }
     }
 

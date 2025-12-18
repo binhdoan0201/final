@@ -40,10 +40,8 @@ public class PaymentRepository {
                     "where 1=1 "
             );
 
-            List<String> conditions = new ArrayList<>();
-
             if (st != null) {
-                hql.append(" and p.status = :st ");
+                hql.append(" and p.status = :pst ");
             }
             if (method != null) {
                 hql.append(" and p.paymentMethod = :m ");
@@ -62,7 +60,7 @@ public class PaymentRepository {
 
             Query<Payment> q = s.createQuery(hql.toString(), Payment.class);
 
-            if (st != null) q.setParameter("st", st);
+            if (st != null) q.setParameter("pst", st);
             if (method != null) q.setParameter("m", method);
             if (keyword != null && !keyword.trim().isEmpty()) {
                 q.setParameter("kw", "%" + keyword.trim().toLowerCase() + "%");
@@ -70,6 +68,33 @@ public class PaymentRepository {
 
             return q.list();
         }
+    }
+
+    // ================== STAFF UI ==================
+
+    // list payment theo status cho staff (fetch order + student + enrollment)
+    public List<Payment> findByStatusFetchUI(Session s, PaymentStatus st) {
+        return s.createQuery(
+                "select p from Payment p " +
+                "join fetch p.order o " +
+                "join fetch o.student st " +
+                "left join fetch p.enrollment e " +
+                "where p.status = :pst " +
+                "order by p.id desc",
+                Payment.class
+        ).setParameter("pst", st).list();
+    }
+
+    // get payment by id (fetch order + student + enrollment)
+    public Payment findByIdFetchUI(Session s, Long id) {
+        return s.createQuery(
+                "select p from Payment p " +
+                "join fetch p.order o " +
+                "join fetch o.student st " +
+                "left join fetch p.enrollment e " +
+                "where p.id = :id",
+                Payment.class
+        ).setParameter("id", id).uniqueResult();
     }
 
     // ================== STUDENT UI ==================

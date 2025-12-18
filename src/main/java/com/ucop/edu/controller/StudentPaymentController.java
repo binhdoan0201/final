@@ -13,11 +13,16 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import org.hibernate.Session;
 import org.hibernate.Transaction;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.LocalDate;
@@ -468,7 +473,58 @@ public class StudentPaymentController {
     }
 
     private Long currentStudentId() {
-        return (CurrentUser.getCurrentAccount() == null) ? null : CurrentUser.getCurrentAccount().getId();
+        // ✅ Tương thích nhiều phiên bản CurrentUser (getId / getUserId / getCurrentAccount / getCurrentUser)
+        try {
+            Method m = CurrentUser.class.getMethod("getId");
+            Object v = m.invoke(null);
+            Long id = toLong(v);
+            if (id != null) return id;
+        } catch (Exception ignored) {}
+
+        try {
+            Method m = CurrentUser.class.getMethod("getUserId");
+            Object v = m.invoke(null);
+            Long id = toLong(v);
+            if (id != null) return id;
+        } catch (Exception ignored) {}
+
+        try {
+            Method m = CurrentUser.class.getMethod("getCurrentAccount");
+            Object acc = m.invoke(null);
+            Long id = extractIdFromAccount(acc);
+            if (id != null) return id;
+        } catch (Exception ignored) {}
+
+        try {
+            Method m = CurrentUser.class.getMethod("getCurrentUser");
+            Object acc = m.invoke(null);
+            Long id = extractIdFromAccount(acc);
+            if (id != null) return id;
+        } catch (Exception ignored) {}
+
+        return null;
+    }
+
+    private Long extractIdFromAccount(Object acc) {
+        if (acc == null) return null;
+        try {
+            Method mid = acc.getClass().getMethod("getId");
+            return toLong(mid.invoke(acc));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private Long toLong(Object v) {
+        if (v == null) return null;
+        if (v instanceof Long) return (Long) v;
+        if (v instanceof Integer) return ((Integer) v).longValue();
+        if (v instanceof Number) return ((Number) v).longValue();
+        try {
+            return Long.parseLong(String.valueOf(v));
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private void setMoney(Label lbl, BigDecimal amount) {
@@ -487,4 +543,5 @@ public class StudentPaymentController {
         lblMsg.setStyle("-fx-text-fill:#ef4444; -fx-font-weight:900;");
         lblMsg.setText("✗ " + msg);
     }
+
 }
